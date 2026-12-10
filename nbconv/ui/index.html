@@ -1,0 +1,210 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Note Block Converter</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#f4f4f2;--card:#fff;--tx:#1c1c1c;--mut:#666;--line:#ddd;--acc:#2f7d4f;--acc2:#e8f3ec;--err:#b3261e;--warn:#8a5a00}
+@media (prefers-color-scheme:dark){:root{--bg:#161616;--card:#222;--tx:#eee;--mut:#a0a0a0;--line:#3a3a3a;--acc:#4cb57a;--acc2:#1f3328;--err:#f2867f;--warn:#e6b450}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,Segoe UI,sans-serif}
+header{padding:16px 24px;border-bottom:1px solid var(--line);background:var(--card);display:flex;align-items:baseline;gap:14px}
+header h1{margin:0;font-size:20px}header span{color:var(--mut)}
+main{max-width:1100px;margin:0 auto;padding:18px;display:grid;gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+.card h2{margin:0 0 10px;font-size:16px;display:flex;gap:8px;align-items:center}
+.num{background:var(--acc);color:#fff;border-radius:50%;width:24px;height:24px;display:inline-grid;place-items:center;font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px 18px}
+label.f{display:block}label.f b{display:block;font-weight:600;margin-bottom:2px}
+.help{color:var(--mut);font-size:12.5px;margin-top:2px}
+input[type=number],input[type=text],select{width:100%;padding:7px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--tx);font:inherit}
+button{font:inherit;padding:9px 16px;border-radius:9px;border:1px solid var(--line);background:var(--card);color:var(--tx);cursor:pointer}
+button.pri{background:var(--acc);color:#fff;border-color:var(--acc);font-weight:600}
+button:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px}
+#drop{border:2px dashed var(--line);border-radius:12px;padding:22px;text-align:center;color:var(--mut);cursor:pointer}
+#drop.over{border-color:var(--acc);background:var(--acc2)}
+#drop b{color:var(--tx)}
+.bar{height:12px;border-radius:6px;background:var(--line);overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .4s}
+#log{background:#0d0d0d;color:#cfcfcf;font:12px/1.4 Consolas,monospace;padding:10px;border-radius:8px;max-height:240px;overflow:auto;white-space:pre-wrap;display:none}
+.chip{display:inline-block;background:var(--acc2);border:1px solid var(--line);border-radius:999px;padding:2px 10px;margin:2px 4px 2px 0;font-size:13px}
+.kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px}
+.kv div{background:var(--bg);border-radius:8px;padding:8px 10px}.kv small{display:block;color:var(--mut)}
+.ok{color:var(--acc)}.bad{color:var(--err)}
+.ibar{display:flex;align-items:center;gap:8px;margin:3px 0}.ibar span.n{width:190px}.ibar i{display:block;height:10px;background:var(--acc);border-radius:5px}
+iframe{width:100%;height:560px;border:1px solid var(--line);border-radius:10px;background:#1b1b1b}
+.tracks button{margin:2px 6px 2px 0}.hide{display:none}
+details summary{cursor:pointer;color:var(--mut);margin-top:10px}
+</style></head><body>
+<header><h1>Note Block Converter</h1><span>mp3 → Minecraft schematic (Litematica)</span></header>
+<main>
+<section class="card" style="padding:10px 18px"><div class="row" style="margin:0"><b>Support the project</b><span class="help" style="margin:0">If the program was useful to you, you can support its development.</span><button type="button" id="boosty" style="padding:6px 14px">Boosty</button></div></section>
+
+<section class="card"><h2><span class="num">1</span>Track</h2>
+ <div id="drop"><b>Drop an mp3 here</b> or click to choose a file<input id="file" type="file" accept="audio/*,.mp3,.wav,.flac,.ogg,.m4a" hidden></div>
+ <div id="chosen" class="help" style="margin-top:8px"></div>
+ <div class="tracks" id="tracks" style="margin-top:8px"></div>
+</section>
+
+<section class="card"><h2><span class="num">2</span>Profile</h2>
+ <div class="grid"><label class="f"><b>Genre / character of the track</b><select id="profile"></select><div class="help" id="pabout"></div></label></div>
+ <div class="row"><button id="detect">Detect automatically from the sound</button><span id="detmsg" class="help"></span></div>
+</section>
+
+<section class="card"><h2><span class="num">3</span>Note recognition <span class="help">(slow: minutes)</span></h2>
+ <div class="grid" id="ctlRec"></div>
+ <details><summary>Advanced</summary><div class="grid" id="ctlRecAdv" style="margin-top:10px"></div></details>
+</section>
+
+<section class="card"><h2><span class="num">4</span>Build the schematic <span class="help">(fast: change settings and rebuild as often as you like)</span></h2>
+ <div class="grid" id="ctlBuild"></div>
+ <details><summary>Allowed instruments <span class="help" id="allowCnt"></span></summary>
+  <div class="help" style="margin-top:6px">Untick an instrument to stop using it: the nearest remaining instrument by range takes over. If you untick a drum, those hits are dropped. If no melodic instrument is ticked, there is no restriction.</div>
+  <div class="row" style="margin-top:6px"><button type="button" id="allowAll">Select all</button><button type="button" id="allowNone">Clear all</button></div>
+  <div class="grid" id="ctlAllow" style="margin-top:10px"></div></details>
+ <details><summary>Instruments per Demucs stem</summary>
+  <div class="help" style="margin-top:6px">"Auto" - the program picks. "Custom" - you tick any instruments for the stem; the order you tick them is the priority, the rest are fallbacks when a note does not fit the range.</div>
+  <div class="grid" id="ctlInst" style="margin-top:10px"></div></details>
+</section>
+
+<section class="card"><h2>File copies <span class="help">(optional)</span></h2>
+ <div class="help">Originals always stay in the program's out/track-name folder. If enabled, a COPY is sent to the folder you choose after each run (a file with the same name is replaced). If it is off or the folder is empty, no copy is made. For Litematica this is usually the schematics folder.</div>
+ <div id="cpbox"></div><div class="help" id="cpmsg" style="margin-top:6px"></div></section>
+
+<section class="card"><div class="row" style="margin-top:0">
+ <button class="pri" id="goAll">Recognize and build</button>
+ <button id="goRec">Recognize only</button>
+ <button id="goBuild">Rebuild schematic</button>
+ <button id="cancel" class="hide">Cancel</button>
+</div>
+<div style="margin-top:12px"><div class="bar"><i id="pbar"></i></div><div class="help" id="stage" style="margin-top:4px">Ready.</div></div>
+<details id="logwrap"><summary>Log</summary><div id="log"></div></details></section>
+
+<section class="card hide" id="res"><h2>Result: <span id="rname"></span></h2>
+ <div id="rcheck"></div><div class="kv" id="rkv" style="margin-top:8px"></div>
+ <div class="row"><a id="dlSchem"><button class="pri">Download .litematic schematic</button></a><a id="dlNbs"><button>Download .nbs (for listening)</button></a>
+  <button id="openDir">Open folder</button><button id="copyNow">Copy to the chosen folders</button><button id="mapBtn">Map in browser</button></div>
+ <div class="help" id="cpres" style="margin-top:6px"></div>
+ <h3 style="margin:16px 0 4px;font-size:14px">Instruments used</h3><div id="rinst"></div>
+ <h3 style="margin:16px 0 4px;font-size:14px">Blocks needed (conductors and support blocks)</h3><div id="rmat"></div>
+ <h3 style="margin:16px 0 6px;font-size:14px">Build map</h3><iframe id="map"></iframe></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const api=(p,o={})=>fetch(p,{...o,headers:{'X-MNB':'1',...(o.headers||{})}}).then(r=>r.json());
+let META=null,CHOSEN=null,TRACK=null,logIdx=0,timer=null,CHAIN=false,JOBID=0;
+const REC=[
+ {id:'model',label:'Separation model',type:'select',opts:[['htdemucs_6s','6 stems (recommended)'],['htdemucs','4 stems (faster)']],help:'The track is split into stems (drums, bass, piano, guitar, other, vocals) and each one is recognized separately.'},
+ {id:'vocals',label:'Vocals as melody',type:'check',help:'The voice is turned into a melody (by pitch). Words cannot be played; better off for rap.'},
+ {id:'fast',label:'Keep fast notes',type:'check',help:'Catches fast arpeggios and runs, but adds more notes.'},
+ {id:'poly',label:'Max simultaneous notes per stem',type:'number',min:1,max:8,blank:true,help:'Empty = default (bass 1, piano 3, guitar and other 2). More = richer, but more blocks.'},
+ {id:'min_vel',label:'Volume threshold',type:'number',min:0.02,max:0.9,step:0.01,help:'Notes quieter than this are dropped (0.10 = catch almost everything, 0.30 = only noticeable ones).'}];
+const RECADV=[{id:'no_separate',label:'Do not split into stems',type:'check',help:'The whole track as one stem. Usually worse than with separation.'}];
+const BLD=[
+ {id:'sustain',label:'Repeat long notes (ticks)',type:'number',min:0,max:40,help:'0 = off. A note longer than ~1.5x this value is repeated every N ticks (1 tick = 0.1 s). 1-2 sustain the sound but add many blocks.'},
+ {id:'stretch',label:'Time stretch',type:'text',help:'auto = pick a value so notes fit the 0.1 s grid; or a number, e.g. 1 (no change).'},
+ {id:'max_lanes',label:'Max floors (lanes)',type:'number',min:1,max:22,help:'Up to 11 floors (note blocks are heard up to 48 blocks); up to 22 for the minecart between the floors (11 above + 11 below). In that mode lanes come in mirrored pairs: one above and one below the minecart for every loudness level. If more notes play at once, the extra ones are dropped (shown in the result).'},
+ {id:'width',label:'Snake row length (blocks)',type:'number',min:10,max:400,step:2,help:'More = a wider, shorter build. The minecart needs 10 (its speed is tuned for it).'},
+ {id:'mode',label:'Build mode',type:'select',opts:[['snake','Snake: start with a button'],['cart-top','Minecart: track above the lanes'],['cart-mid','Minecart: track between the lane floors'],['cart-bottom','Minecart: track below the lanes']],help:'Loud sounds go on the lane closest to the listener (to the minecart; in snake mode - the top one), quiet ones on farther lanes. If a lane has no room, the sound moves to a neighbouring lane.'},
+ {id:'cart_trim',label:'Minecart: speed correction',type:'number',min:0.8,max:1.25,step:0.005,help:'Default 0.97 (tested). Minecart gradually lags behind the sound: raise (0.975, 0.98...). Gradually runs ahead: lower. 0.005 is about 7 blocks over a 3-minute track.'},
+ {id:'cart_shift',label:'Minecart: stay this many blocks behind the sound',type:'number',min:0,max:20,step:0.5,help:'Default 3 (tested). Raise if the minecart is ahead of the sound, lower if it is behind. A constant offset, unlike the speed correction.'},
+ {id:'cart_gap',label:'Minecart: blocks from the detector to the first powered rails',type:'number',min:1,max:40,blank:true,help:'Empty = calculate automatically. Change it if the sound starts earlier or later than the minecart.'}];
+function capLanes(){const m=$('c_mode').value==='cart-mid'?22:11,e=$('c_max_lanes');e.max=m;if(+e.value>m)e.value=m}
+function mk(spec,box){const d=document.createElement('label');d.className='f';let h='<b>'+spec.label+'</b>';
+ if(spec.type==='select')h+='<select id="c_'+spec.id+'">'+spec.opts.map(o=>'<option value="'+o[0]+'">'+o[1]+'</option>').join('')+'</select>';
+ else if(spec.type==='check')h+='<select id="c_'+spec.id+'"><option value="0">No</option><option value="1">Yes</option></select>';
+ else h+='<input id="c_'+spec.id+'" type="'+(spec.type==='text'?'text':'number')+'" '+(spec.min!=null?'min="'+spec.min+'" ':'')+(spec.max!=null?'max="'+spec.max+'" ':'')+(spec.step?'step="'+spec.step+'" ':'')+'>';
+ if(spec.help)h+='<div class="help">'+spec.help+'</div>';d.innerHTML=h;$(box).appendChild(d)}
+function setVal(id,v){const e=$('c_'+id);if(!e)return;if(e.tagName==='SELECT'&&typeof v==='boolean')e.value=v?'1':'0';else e.value=(v===null||v===undefined)?'':v}
+function getVal(spec){const e=$('c_'+spec.id);if(spec.type==='check')return e.value==='1';if(spec.type==='number'){return e.value===''?null:parseFloat(e.value)}return e.value}
+const CUST={};const DRUMS=[['drum36','Bass drum (kick)','cobblestone'],['drum38','Snare drum','sand'],['drum42','Sticks (hi-hat)','glass']];
+function allowList(){return [...document.querySelectorAll('#ctlAllow input')].filter(e=>e.checked).map(e=>e.value)}
+function updAllow(){const n=document.querySelectorAll('#ctlAllow input').length,k=allowList().length;$('allowCnt').textContent=k===n?'(all)':'(selected '+k+' of '+n+')'}
+function params(){const p={};[...REC,...RECADV,...BLD].forEach(s=>p[s.id]=getVal(s));p.inst={};META.stems.forEach(st=>{if($('i_'+st).value==='custom'&&CUST[st].length)p.inst[st]=CUST[st].slice()});p.allow=allowList();return p}
+function mkCust(st,stn){const box=document.createElement('div');const sel=document.createElement('label');sel.className='f';
+ sel.innerHTML='<b>'+stn+'</b><select id="i_'+st+'"><option value="">Auto</option><option value="custom">Custom</option></select>';box.appendChild(sel);
+ const list=document.createElement('div');list.className='hide';list.id='cl_'+st;list.style.cssText='margin-top:6px;font-size:12.5px';
+ list.innerHTML=META.instruments.map(i=>'<label style="display:block"><input type="checkbox" data-k="'+i.key+'"> '+i.label+' <span class="help">('+i.block+')</span></label>').join('');
+ box.appendChild(list);CUST[st]=[];
+ list.onchange=e=>{const k=e.target.dataset.k;CUST[st]=CUST[st].filter(x=>x!==k);if(e.target.checked)CUST[st].push(k)};
+ sel.querySelector('select').onchange=e=>list.classList.toggle('hide',e.target.value!=='custom');return box}
+function applyProfile(key){const base=META.base,pp=META.profiles[key]?META.profiles[key].params:{};const m={...base,...pp};
+ [...REC,...RECADV,...BLD].forEach(s=>setVal(s.id,m[s.id]));META.stems.forEach(st=>{$('i_'+st).value='';CUST[st]=[];$('cl_'+st).classList.add('hide');document.querySelectorAll('#cl_'+st+' input').forEach(e=>e.checked=false)});
+ $('pabout').textContent=META.profiles[key]?META.profiles[key].about:''}
+const CPK=[['litematic','the .litematic schematic'],['nbs','the .nbs file']];
+function mkCopy(){const b=$('cpbox');CPK.forEach(([k,t])=>{const d=document.createElement('div');d.style.marginTop='10px';
+ d.innerHTML='<label><input type="checkbox" id="cp_'+k+'_on"> Copy '+t+' to folder:</label><div class="row" style="margin-top:4px"><input type="text" id="cp_'+k+'_dir" style="flex:1;min-width:260px;width:auto" placeholder="e.g. C:\\Users\\...\\schematics"><button type="button" id="cp_'+k+'_pick">Browse…</button></div>';b.appendChild(d);
+ $('cp_'+k+'_on').onchange=saveCopy;$('cp_'+k+'_dir').onchange=saveCopy;
+ $('cp_'+k+'_pick').onclick=async()=>{$('cpmsg').textContent='Choose a folder in the window that opened…';const r=await api('/api/pick_folder',{method:'POST',body:JSON.stringify({start:$('cp_'+k+'_dir').value})});
+  if(r.error){$('cpmsg').textContent=r.error;return}if(r.path){$('cp_'+k+'_dir').value=r.path;$('cp_'+k+'_on').checked=true}$('cpmsg').textContent='';saveCopy()}})}
+async function loadCopy(){const s=await api('/api/settings');CPK.forEach(([k])=>{$('cp_'+k+'_on').checked=!!s[k].on;$('cp_'+k+'_dir').value=s[k].dir})}
+async function saveCopy(){const b={};CPK.forEach(([k])=>b[k]={on:$('cp_'+k+'_on').checked,dir:$('cp_'+k+'_dir').value});
+ const s=await api('/api/settings',{method:'POST',body:JSON.stringify(b)});CPK.forEach(([k])=>{$('cp_'+k+'_dir').value=s[k].dir});
+ const miss=CPK.filter(([k])=>s[k].on&&!s[k].dir).map(x=>x[1]);$('cpmsg').textContent=miss.length?'Choose a folder for: '+miss.join(', ')+' (no copy is made until then).':'Settings saved.'}
+function showCopies(l){const t=(l&&l.length)?l.join('\n'):'';$('cpres').style.whiteSpace='pre-wrap';$('cpres').textContent=t;if(t){$('cpmsg').style.whiteSpace='pre-wrap';$('cpmsg').textContent=t}}
+async function init(){META=await api('/api/meta');mkCopy();await loadCopy();
+ REC.forEach(s=>mk(s,'ctlRec'));RECADV.forEach(s=>mk(s,'ctlRecAdv'));BLD.forEach(s=>mk(s,'ctlBuild'));
+ const stn={bass:'Bass',piano:'Piano',guitar:'Guitar',other:'Other (synths)',vocals:'Vocals'};
+ META.stems.forEach(st=>$('ctlInst').appendChild(mkCust(st,stn[st])));
+ const al=$('ctlAllow');[...META.instruments.map(i=>[i.key,i.label,i.block]),...DRUMS].forEach(([k,ru,bl])=>{const l=document.createElement('label');l.style.display='block';l.innerHTML='<input type="checkbox" value="'+k+'" checked> '+ru+' <span class="help">('+bl+')</span>';al.appendChild(l)});
+ al.onchange=updAllow;$('allowAll').onclick=()=>{al.querySelectorAll('input').forEach(e=>e.checked=true);updAllow()};$('allowNone').onclick=()=>{al.querySelectorAll('input').forEach(e=>e.checked=false);updAllow()};updAllow();
+ $('profile').innerHTML=Object.entries(META.profiles).map(([k,v])=>'<option value="'+k+'">'+v.name+'</option>').join('');
+ $('c_mode').onchange=()=>{$('c_width').value=$('c_mode').value==='snake'?100:10;capLanes()};$('c_max_lanes').onchange=capLanes;
+ $('profile').value='classic';applyProfile('classic');$('profile').onchange=()=>applyProfile($('profile').value);
+ await refreshTracks();const j=await api('/api/job?since=0');if(j.status==='running'){JOBID=j.id;logIdx=0;poll()}}
+async function refreshTracks(){const t=await api('/api/tracks');$('tracks').innerHTML=t.length?'<span class="help">Already processed: </span>':'';
+ t.forEach(x=>{const b=document.createElement('button');b.textContent=x.name+(x.built?' ✓':'');b.onclick=()=>{TRACK=x.name;CHOSEN=null;$('chosen').textContent='Processed track selected: '+x.name+' (you can change the build settings right away)';if(x.built)showResult(x.name);updBtns()};$('tracks').appendChild(b)});updBtns()}
+const stemOf=n=>n.replace(/\.[^.]+$/,'');
+async function upload(f){$('chosen').textContent='Uploading '+f.name+'…';
+ const r=await fetch('/api/upload?name='+encodeURIComponent(f.name),{method:'POST',headers:{'X-MNB':'1'},body:f}).then(r=>r.json());
+ CHOSEN=r.name;TRACK=stemOf(r.name);$('chosen').textContent='File selected: '+r.name;updBtns()}
+$('drop').onclick=()=>$('file').click();$('file').onchange=e=>e.target.files[0]&&upload(e.target.files[0]);
+['dragover','dragenter'].forEach(ev=>$('drop').addEventListener(ev,e=>{e.preventDefault();$('drop').classList.add('over')}));
+['dragleave','drop'].forEach(ev=>$('drop').addEventListener(ev,e=>{e.preventDefault();$('drop').classList.remove('over')}));
+$('drop').addEventListener('drop',e=>{const f=e.dataTransfer.files[0];f&&upload(f)});
+function running(){return $('cancel').classList.contains('show')}
+async function updBtns(){const j=await api('/api/job?since=999999');const run=j.status==='running';
+ $('goAll').disabled=run||!CHOSEN;$('goRec').disabled=run||!CHOSEN;$('goBuild').disabled=run||!TRACK;$('detect').disabled=run||!CHOSEN;
+ $('cancel').classList.toggle('hide',!run);$('cancel').classList.toggle('show',run)}
+async function start(kind,chain){CHAIN=chain;logIdx=0;$('log').textContent='';$('log').style.display='block';
+ let r;if(kind==='recognize')r=await api('/api/recognize',{method:'POST',body:JSON.stringify({name:CHOSEN,params:params()})});
+ else if(kind==='build')r=await api('/api/build',{method:'POST',body:JSON.stringify({track:TRACK,params:params()})});
+ else r=await api('/api/detect',{method:'POST',body:JSON.stringify({name:CHOSEN})});
+ if(r.error){$('stage').textContent=r.error;return}if(!r.started){$('stage').textContent='Another task is already running.';}
+ poll()}
+function poll(){clearInterval(timer);timer=setInterval(tick,600);tick()}
+async function tick(){const j=await api('/api/job?since='+logIdx);
+ if(j.id!==JOBID){JOBID=j.id;logIdx=0;$('log').textContent='';return tick2(j,true)}tick2(j,false)}
+async function tick2(j,reset){if(reset){const k=await api('/api/job?since=0');j=k}
+ logIdx=j.total;if(j.log.length){const el=$('log');el.textContent+=j.log.join('\n')+'\n';el.scrollTop=el.scrollHeight;$('log').style.display='block'}
+ $('pbar').style.width=j.progress+'%';$('stage').textContent=j.status==='running'?(j.stage||'Working…'):j.status==='done'?'Done.':j.status==='error'?'Error: see the log for details.':j.status==='cancelled'?'Cancelled.':'Ready.';
+ updBtns();
+ if(j.status==='error')$('logwrap').open=true;
+ if(j.status!=='running'&&timer){clearInterval(timer);timer=null;await onDone(j)}}
+async function onDone(j){await refreshTracks();if(j.status==='done')showCopies(j.copies);
+ if(j.status!=='done'){CHAIN=false;return}
+ if(j.kind==='recognize'){TRACK=j.track;if(CHAIN){CHAIN=false;await start('build',false)}}
+ else if(j.kind==='build'){showResult(j.track)}
+ else if(j.kind==='detect'){const d=await api('/api/detect_result?name='+encodeURIComponent(CHOSEN));
+  if(d.profile){$('profile').value=d.profile;applyProfile(d.profile);$('detmsg').textContent='Suggested: '+META.profiles[d.profile].name+' — '+d.reasons.join('; ')+' (this is a guess, check it by ear).'+(d.notes.length?' '+d.notes.join(' '):'')}}}
+async function showResult(name){const s=await fetch('/files/'+encodeURIComponent(name)+'/build_summary.json').then(r=>r.ok?r.json():null);
+ if(!s){return}$('res').classList.remove('hide');$('rname').textContent=name;TRACK=name;
+ $('rcheck').innerHTML=s.ok?'<span class="ok">✔ Model check passed: every note block sounds at the right moment.</span>':'<span class="bad">✘ The check found problems: do not build this schematic. '+s.issues.join('; ')+'</span>';
+ const mm=t=>Math.floor(t/60)+':'+String(Math.round(t%60)).padStart(2,'0');
+ $('rkv').innerHTML=[['Duration',mm(s.seconds)],['Note blocks',s.notes],['Repeaters',s.repeaters],['Floors (lanes)',s.lanes],['Schematic size (X×Y×Z)',s.size.join(' × ')],['Start delay',s.lead_s.toFixed(1)+' s'],['Notes dropped',s.dropped],['Grid snapping error',s.mean_err_ms.toFixed(1)+' ms']].map(x=>'<div><small>'+x[0]+'</small><b>'+x[1]+'</b></div>').join('');
+ const base='/files/'+encodeURIComponent(name)+'/';$('dlSchem').href=base+encodeURIComponent(s.litematic)+'?dl=1';
+ if(s.nbs){$('dlNbs').href=base+encodeURIComponent(s.nbs)+'?dl=1';$('dlNbs').style.display=''}else $('dlNbs').style.display='none';
+ $('map').src=base+'map.html';
+ const ru={};META.instruments.forEach(i=>ru[i.key]=i.label);ru['drums']='drums';const mx=Math.max(...Object.values(s.instruments));
+ $('rinst').innerHTML=Object.entries(s.instruments).sort((a,b)=>b[1]-a[1]).map(([k,v])=>'<div class="ibar"><span class="n">'+(ru[k]||k)+'</span><i style="width:'+Math.max(4,v/mx*300)+'px"></i><span>'+v+'</span></div>').join('');
+ $('rmat').innerHTML=Object.entries(s.materials).sort((a,b)=>b[1]-a[1]).map(([k,v])=>'<span class="chip">'+k+': '+v+'</span>').join('');
+ $('res').scrollIntoView({behavior:'smooth'})}
+$('goAll').onclick=()=>start('recognize',true);$('goRec').onclick=()=>start('recognize',false);
+$('goBuild').onclick=()=>start('build',false);$('detect').onclick=()=>{$('detmsg').textContent='Listening to the track…';start('detect',false)};
+$('cancel').onclick=()=>api('/api/cancel',{method:'POST',body:'{}'});
+$('mapBtn').onclick=()=>api('/api/open_map',{method:'POST',body:JSON.stringify({track:TRACK})});
+$('copyNow').onclick=async()=>{const r=await api('/api/copy_now',{method:'POST',body:JSON.stringify({track:TRACK})});showCopies(r.copies||[r.error])};
+$('boosty').onclick=()=>api('/api/open_url',{method:'POST',body:JSON.stringify({url:'https://boosty.to/sigmapabl0/donate'})});
+$('openDir').onclick=()=>api('/api/open_folder',{method:'POST',body:JSON.stringify({track:TRACK})});
+setInterval(()=>fetch('/api/ping').catch(()=>{}),5000);
+// paint heartbeat: stops when the window is not being drawn (black / white window), used by the window watchdog
+setInterval(()=>{if(!document.hidden)requestAnimationFrame(()=>fetch('/api/ping?paint=1').catch(()=>{}))},4000);
+addEventListener('pagehide',()=>navigator.sendBeacon('/api/bye'));
+init();
+</script></body></html>

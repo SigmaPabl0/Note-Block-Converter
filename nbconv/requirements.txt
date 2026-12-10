@@ -1,0 +1,8 @@
+numpy<2
+demucs==4.0.1
+librosa
+soundfile
+mido
+pynbs
+litemapy
+pywebview
