@@ -6,8 +6,8 @@ Unicode true
 !endif
 !define APPNAME "Note Block Converter"
 !define APPDIR "NoteBlockConverter"
-!define APPVER "32"
-!define VIVER "32.0.0.0"
+!define APPVER "35"
+!define VIVER "35.0.0.0"
 !define REGKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\NoteBlockConverter"
 
 Name "${APPNAME}"

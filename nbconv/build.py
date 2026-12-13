@@ -9,7 +9,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("score", help="out\\<track>\\score.json")
     ap.add_argument("--stretch", default="auto")
-    ap.add_argument("--sustain", type=int, default=0, help="repeat long notes every N ticks (0 = off)")
+    ap.add_argument("--sustain", type=float, default=0, help="repeat long notes every N redstone ticks (0 = off); in the beta scheme the step is 0.5 (= every game tick)")
     ap.add_argument("--inst", action="append", metavar="STEM=INSTRUMENT",
                     help="instrument of a stem, e.g. --inst other=trumpet (may be repeated)")
     ap.add_argument("--palette", choices=["rich", "classic"], default="rich",
@@ -24,6 +24,8 @@ def main():
     ap.add_argument("--cart-gap", type=int, default=None, help="blocks from the detector rail to the first powered rails (calculated by default)")
     ap.add_argument("--cart-trim", type=float, default=0.97,
                     help="speed correction (tested: 0.97). The minecart lags behind the sound -> raise (1.01, 1.02), runs ahead -> lower (0.99)")
+    ap.add_argument("--beta", action="store_true",
+                    help="BETA: 20 ticks/s scheme - every second lane is shifted by 1 game tick (pulse injector + receivers with scaffolding/observers)")
     ap.add_argument("--cart-shift", type=float, default=3.0,
                     help="keep the minecart this many blocks BEHIND the sound (tested: 3)")
     a = ap.parse_args()
@@ -32,22 +34,31 @@ def main():
     S.set_allowed(a.allow)
     path = Path(a.score); out = path.parent; name = out.name
     notes = S.load_json(str(path))
-    stretch = S.best_stretch(notes, 10.0) if a.stretch == "auto" else float(a.stretch)
-    q, st = S.quantize(notes, 10.0, stretch, a.sustain)
+    tps = 20.0 if a.beta else 10.0
+    stretch = S.best_stretch(notes, tps) if a.stretch == "auto" else float(a.stretch)
+    unit = 2 if a.beta else 1                                      # --sustain is in redstone ticks (0.1 s); beta grid = game ticks
+    sus = int(round(a.sustain * unit + 1e-9))
+    if a.sustain > 0:
+        sus = max(1, sus)
+    if not a.beta and abs(a.sustain - round(a.sustain)) > 1e-9:
+        print(f"Repeat step {a.sustain} is rounded to {sus} redstone ticks (steps of 0.5 only in the BETA scheme).")
+    q, st = S.quantize(notes, tps, stretch, sus)
     cap = 22 if a.mode == "cart-mid" else 11
     if a.max_lanes > cap:
         print(f"Max floors limited to {cap} for this mode (note blocks are heard up to 48 blocks = 12 floors from the listener).")
-    paired = a.mode == "cart-mid"
+    paired = a.mode == "cart-mid" and not a.beta
     ml = max(1, min(cap, a.max_lanes))
     if paired and ml % 2:
         print(f"Minecart between the floors: lanes come in mirrored pairs (above + below the minecart), {ml} -> {ml - 1 if ml > 1 else 2}.")
-    p = R.plan(q, ml, paired)
+    if a.beta:
+        print(f"BETA scheme (20 ticks/s): lanes come in pairs (normal + shifted by 1 game tick) for every loudness level; {ml} -> {2 * max(1, ml // 2)} lanes." + (" Minecart between the floors: normal lanes above the track, shifted lanes below it." if a.mode == "cart-mid" else ""))
+    p = R.plan(q, ml, paired, a.beta)
     names = {"drums": "drums"}
     print("Instruments (hits):", ", ".join(f"{k} {v}" for k, v in sorted(st["instruments"].items(), key=lambda kv: -kv[1])))
     print(f"Stretch x{stretch:.4f}, mean snapping error {st['mean_err_ms']:.1f} ms")
     print(R.report(p))
     width = a.width if a.width else (100 if a.mode == "snake" else 10)
-    lay = L.build(p, width, a.mode, a.cart_gap, a.cart_trim, a.cart_shift)
+    lay = L.build(p, width, a.mode, a.cart_gap, a.cart_trim, a.cart_shift, a.beta)
     if a.mode != "snake":
         print(f"Minecart mode: {a.mode}; floors {lay.levels} (minecart track on floor {lay.cart_level + 1}); "
               f"row length {lay.width}; powered rails {lay.cart['boosters']}; detector {lay.cart['gap']} blocks before the first.")
@@ -68,12 +79,12 @@ def main():
     (out / "redstone_report.txt").write_text(R.report(p), encoding="utf-8")
     x, y, z = info["size"]
     summary = dict(ok=bool(v["ok"]), issues=v["issues"][:10], notes=p.stats["note_blocks"], lanes=len(p.lanes),
-                   repeaters=p.stats["repeaters"], cells=p.stats["cells"], size=[x, y, z], lead_s=lay.lead / 10,
+                   repeaters=p.stats["repeaters"], cells=p.stats["cells"], size=[x, y, z], lead_s=lay.lead / (20 if a.beta else 10), beta=bool(a.beta),
                    seconds=p.stats["seconds"], dropped=p.dropped, instruments=st["instruments"], stretch=stretch,
                    mean_err_ms=st["mean_err_ms"], mode=a.mode, cart=lay.cart, materials=dict(p.stats["materials"]), name=name,
                    litematic=f"{name}.litematic", nbs=f"{name}.nbs" if (out / f"{name}.nbs").exists() else None)
     (out / "build_summary.json").write_text(json.dumps(summary, ensure_ascii=False), encoding="utf-8")
-    print(f"\nSchematic: size {x}x{y}x{z} (X x Y x Z), total start delay {lay.lead / 10:.1f} s")
+    print(f"\nSchematic: size {x}x{y}x{z} (X x Y x Z), total start delay {lay.lead / (20 if a.beta else 10):.1f} s")
     print(f"Written to {out}: {name}.litematic, map.html")
     print("Lanes are stacked in floors (4 blocks apart in height), all play from one spot.")
     if a.mode == "snake":

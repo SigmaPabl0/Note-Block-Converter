@@ -40,6 +40,7 @@ def verify(lay: Layout) -> dict:
             heapq.heappush(pq, (t, pos))
     triggers = defaultdict(list)
     issues = []
+    ku = 2 if lay.beta else 1            # BETA: times in game ticks, a repeater tick = 2 game ticks
     push(lay.start, 0)
     while pq:
         t, pos = heapq.heappop(pq)
@@ -47,7 +48,15 @@ def verify(lay: Layout) -> dict:
             continue
         x, y, z = pos
         b = g[pos]
-        if b.kind in ("cond", "stone"):
+        if b.kind == "obs":                      # BETA: the observer of the injector: the output is behind it (start of the circuit)
+            q = (x + b.dx, y, z + b.dz)
+            if q in g and g[q].kind == "dust":
+                push(q, t)
+        elif b.kind == "rcv":                    # BETA: the receiver of a shifted lane: a fixed delay (3 game ticks)
+            q = (x + b.dx, y, z + b.dz)
+            if q in g and g[q].kind == "dust":
+                push(q, t + b.delay)
+        elif b.kind in ("cond", "stone"):
             for dx, dz in H4:
                 q = (x + dx, y, z + dz); nb = g.get(q)
                 if nb is None: continue
@@ -69,12 +78,14 @@ def verify(lay: Layout) -> dict:
                 if nb is None: continue
                 if nb.kind == "rep" and (q[0] - nb.dx, q[2] - nb.dz) == (x, z):
                     push(q, t)
+                elif nb.kind == "rcv":
+                    push(q, t)
                 elif nb.kind == "note":
                     issues.append(f"dust {pos} next to note block {q}")
         elif b.kind == "rep":
-            q = (x + b.dx, y, z + b.dz); nb = g.get(q); to = t + b.delay
+            q = (x + b.dx, y, z + b.dz); nb = g.get(q); to = t + b.delay * ku
             if nb is None: continue
-            if nb.kind in ("cond", "dust"):
+            if nb.kind in ("cond", "dust", "rcv"):
                 push(q, to)
             elif nb.kind == "rep" and (nb.dx, nb.dz) == (b.dx, b.dz):
                 push(q, to)
@@ -100,8 +111,10 @@ def verify(lay: Layout) -> dict:
                 if nb and ((nb.kind in ("cond", "stone")) or (nb.kind == "rep" and (x + dx + nb.dx, z + dz + nb.dz) == (x + 2 * dx, z + 2 * dz) and False)):
                     dist[p] = 0
             # dust before a repeater: the source is the repeater at the output
-        if b.kind == "rep":
+        if b.kind in ("rep", "obs", "rcv"):
             f = (p[0] + b.dx, p[1], p[2] + b.dz)
+            if b.kind == "rcv":
+                f = (p[0] + b.dx, p[1], p[2])
             if f in g and g[f].kind == "dust":
                 dist[f] = 0
     dq = deque(dist)

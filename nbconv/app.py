@@ -28,7 +28,7 @@ PORT = int(os.environ.get("MNB_PORT", "8765"))
 PYEXE = sys.executable
 if PYEXE.lower().endswith("pythonw.exe"):   # child processes need the console version (we read their output)
     PYEXE = PYEXE[:-len("pythonw.exe")] + "python.exe"
-LAST_PING = time.time(); BYE_AT = 0.0; WINDOW_MODE = False; WINDOW_CRASHED = False; LAST_PAINT = time.time(); BUILD = "UPD_30"
+LAST_PING = time.time(); BYE_AT = 0.0; WINDOW_MODE = False; WINDOW_CRASHED = False; LAST_PAINT = time.time(); BUILD = "UPD_35"
 NOISE = ("WARNING:root", "tensorflow", "oneDNN", "cpu_feature_guard", "To enable the following", "rebuild TensorFlow",
          "Selected model is a bag", "Coremltools", "tflite-runtime", "onnxruntime is not installed")
 STEMS = ["bass", "piano", "guitar", "other", "vocals"]
@@ -193,7 +193,12 @@ def py(script, *a):
 
 def common_args(p, for_build):
     """Parameters shared by recognition and build (instruments, repeats, stretch)."""
-    a = ["--sustain", str(max(0, min(40, int(p.get("sustain", 0)))))]
+    try:
+        sv = max(0.0, min(40.0, float(p.get("sustain") or 0)))
+    except (TypeError, ValueError):
+        sv = 0.0
+    sv = round(sv * 2) / 2
+    a = ["--sustain", (str(sv) if for_build else str(int(sv + 0.5)))]      # build: steps of 0.5 (beta); recognition (.nbs): whole ticks
     st = str(p.get("stretch", "auto")).strip().replace(",", ".")
     if st != "auto":
         a += ["--stretch", str(float(st))]
@@ -350,6 +355,8 @@ class H(BaseHTTPRequestHandler):
                 a += ["--cart-shift", str(max(0.0, min(20.0, float(p.get("cart_shift") if p.get("cart_shift") is not None else 3.0))))]
             except (TypeError, ValueError):
                 pass
+            if p.get("beta"):
+                a.append("--beta")
             if p.get("cart_gap"):
                 a += ["--cart-gap", str(max(1, min(40, int(p["cart_gap"]))))]
             a += common_args(p, True)

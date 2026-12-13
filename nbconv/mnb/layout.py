@@ -48,6 +48,7 @@ Z0 = 2             # z of the first row
 ZS = -5            # z of the start staircase
 STAIR_STEP = 6     # x step between floors on the staircase
 MODES = ("snake", "cart-top", "cart-mid", "cart-bottom")
+INJ_RT = 3         # BETA: estimated delay of the pulse injector (torch, torch, observer) in redstone ticks, for the minecart model only
 V_START = 4.0      # rough minecart speed at the start, blocks/s (for the automatic detector -> powered rails distance)
 
 
@@ -77,6 +78,7 @@ class Layout:
     levels: int = 0                # number of floors (lanes + the minecart floor)
     cart_level: int = -1           # floor index of the minecart track (-1 = none)
     cart: dict = field(default_factory=dict)
+    beta: bool = False             # BETA scheme: `lead` and block timings are in GAME ticks (1/20 s)
 
 
 def path_pos(i: int, width: int):
@@ -143,6 +145,40 @@ def _place_lane(grid, cells: List[Cell], k: int, width: int):
                 _support(grid, (jx, y - 1, jz), lane=k)
 
 
+def _injector(grid, ax, y, az, d):
+    """BETA: turns the long signal of the source (button / detector rail on the conductor A at (ax, y, az)) into a short pulse.
+    d = +1 / -1: direction along x away from A. Layout along x (A = 0):
+      0: A (conductor, source on top)      1: torch T1 on A's side, above it conductor B (y+1)
+      2: torch T2 on B's far side (y+1), under it redstone dust D (y)      3: observer looking at D; its output is at 4.
+    Returns the position of the observer (start of the model check). Position 4 is the first cell of the circuit (dust)."""
+    def put(pos, blk):
+        assert pos not in grid, f"injector: cell {pos} is taken by {grid[pos].kind}"
+        grid[pos] = blk
+    put((ax + d, y, az), Blk("torch", dx=d, lane=-1))                 # attached to A, faces away from it
+    put((ax + d, y + 1, az), Blk("inj", mat="stone", lane=-1))        # B
+    put((ax + 2 * d, y + 1, az), Blk("torch", dx=d, lane=-1))         # attached to B, faces away from it
+    put((ax + 2 * d, y, az), Blk("idust", lane=-1))                   # D, under T2
+    _support(grid, (ax + 2 * d, y - 1, az))
+    put((ax + 3 * d, y, az), Blk("obs", dx=d, lane=-1))               # looks at D (towards A), the output is behind it
+    _support(grid, (ax + 3 * d, y - 1, az))
+    return (ax + 3 * d, y, az)
+
+
+def _receiver(grid, y, xc, z, lane):
+    """BETA: input of a lane shifted by 1 game tick; the whole element delays by 3 game ticks (unshifted lanes get one
+    1-tick repeater = 2 game ticks instead, so the shifted lane is exactly 1 game tick later).
+    Along x from xc: C (conductor, powered by the repeater before it) with scaffolding S1 on top; at xc+1: scaffolding S2 (y+1)
+    with a trapdoor under it (y); at xc+2: observer (y+1) looking at S2; at xc+3: conductor E (y+1) with the lane dust under it (y)."""
+    grid[(xc, y, z)] = Blk("rcv", dx=3, delay=3, lane=lane)
+    _support(grid, (xc, y - 1, z), lane=lane)
+    grid[(xc, y + 1, z)] = Blk("scaf", lane=lane)
+    grid[(xc + 1, y + 1, z)] = Blk("scaf", lane=lane)
+    grid[(xc + 1, y, z)] = Blk("trap", lane=lane)
+    _support(grid, (xc + 1, y - 1, z), lane=lane)
+    grid[(xc + 2, y + 1, z)] = Blk("obs", dx=1, lane=lane)
+    grid[(xc + 3, y + 1, z)] = Blk("inj", mat="stone", lane=lane)
+
+
 def _feeder_cells(xk: int):
     """Cells of the branch from the staircase to the start of the path: down along z to Z0, then east to x=-1.
     Returns a list of (x, z, dx, dz, straight)."""
@@ -184,13 +220,16 @@ def level_plan(L: int, mode: str):
     return L + 1, m, order
 
 
-def pair_floors(lane_tiers):
+def pair_floors(lane_tiers, beta=False):
     """Minecart between the floors, two mirrored lanes per loudness tier: side 0 below the track, side 1 above.
     Returns (total floors, minecart floor, floor of every plan lane). Tiers without lanes are skipped."""
     used = sorted({t for t, _ in lane_tiers})
     rank = {t: i for i, t in enumerate(used)}
     m = len(used)
-    fl = [(m - 1 - rank[t]) if side == 0 else (m + 1 + rank[t]) for t, side in lane_tiers]
+    if beta:        # BETA: normal lanes (side 0) above the track, lanes shifted by a game tick (side 1) below it
+        fl = [(m + 1 + rank[t]) if side == 0 else (m - 1 - rank[t]) for t, side in lane_tiers]
+    else:
+        fl = [(m - 1 - rank[t]) if side == 0 else (m + 1 + rank[t]) for t, side in lane_tiers]
     return 2 * m + 1, m, fl
 
 
@@ -258,21 +297,22 @@ def _cart_track(grid, xr, m, zd, zlast, rails):
 
 
 def build(plan: Plan, width: int = 100, mode: str = "snake", cart_gap=None, cart_trim: float = 0.97,
-          cart_shift: float = 3.0) -> Layout:
+          cart_shift: float = 3.0, beta: bool = False) -> Layout:
     assert mode in MODES, f"unknown mode {mode}"
     if width % 2:
         width += 1
     lanes = plan.lanes
     assert lanes, "the plan has no notes"
     L = len(lanes)
-    if plan.pairs and mode == "cart-mid":
-        NL, cart, fl = pair_floors(plan.lane_tiers)
+    if (plan.pairs or beta) and mode == "cart-mid":
+        NL, cart, fl = pair_floors(plan.lane_tiers, beta)
         level_of = {k: fl[k] for k in range(L)}
     else:
         NL, cart, lvl_of_rank = level_plan(L, mode)
         # the plan lanes are already ordered by the planner: 0 is the loudest (nearest the listener), then quieter
         level_of = {r: lvl_of_rank[r] for r in range(L)}
     lane_at = {j: k for k, j in level_of.items()}                      # floor -> plan lane
+    shift_at = {j: (plan.lane_shift[k] if beta else 0) for j, k in lane_at.items()}   # floor -> 1 = lane shifted by a game tick
     NS = max(lane_at) + 1                                             # floors the start staircase must reach (the minecart floor on top needs no redstone)
     grid: Dict[Tuple[int, int, int], Blk] = {}
     for k, cells in enumerate(lanes):
@@ -281,7 +321,8 @@ def build(plan: Plan, width: int = 100, mode: str = "snake", cart_gap=None, cart
     xs0 = -(STAIR_STEP * (NS - 1)) - 8
     xk = [xs0 + STAIR_STEP * j for j in range(NS)]
     feeders = {j: _feeder_cells(xk[j]) for j in lane_at}
-    boost = {j: _boosters(feeders[j]) for j in lane_at}
+    used = {j: (feeders[j][:-4] if shift_at[j] else feeders[j]) for j in lane_at}      # a shifted lane ends with the receiver (4 cells)
+    boost = {j: sorted(set(_boosters(used[j])) | ({len(used[j]) - 1} if shift_at[j] else set())) for j in lane_at}
     G = max((j + 1) + len(boost[j]) for j in lane_at)
     # start staircase (through all floors, including the minecart floor)
     for j in range(NS):
@@ -301,19 +342,21 @@ def build(plan: Plan, width: int = 100, mode: str = "snake", cart_gap=None, cart
     cart_info = {}
     lead_extra = 0
     if cart < 0:
-        grid[(xk[0] - 3, y0, ZS)] = Blk("stone")
-        _support(grid, (xk[0] - 3, y0 - 1, ZS))
-        grid[(xk[0] - 3, y0 + 1, ZS)] = Blk("button")
-        start = (xk[0] - 3, y0, ZS)
+        ax = xk[0] - 6 if beta else xk[0] - 3
+        grid[(ax, y0, ZS)] = Blk("stone")
+        _support(grid, (ax, y0 - 1, ZS))
+        grid[(ax, y0 + 1, ZS)] = Blk("button")
+        start = _injector(grid, ax, y0, ZS, 1) if beta else (ax, y0, ZS)
     else:
         xr = (width - 1) // 2
         ys = LEVEL * cart
         n_idx = max(2 * c[-1].tick for c in lanes)
         rows = -(-n_idx // width)
         zlast = Z0 + 3 * (rows - 1) + 1
+        xl = xr - 3 if beta else xr                               # BETA: the injector takes 3 cells west of the detector
         def line(zd):
             for extra in range(0, 60, 2):
-                cells, nrep, ok = _trigger_line(xr, ys, zd, xk[0] - 2, ZS, extra)
+                cells, nrep, ok = _trigger_line(xl, ys, zd, xk[0] - 2, ZS, extra)
                 if ok:
                     return cells, nrep
             raise AssertionError("could not route a line from the detector to the start staircase")
@@ -321,10 +364,11 @@ def build(plan: Plan, width: int = 100, mode: str = "snake", cart_gap=None, cart
         c = 3.0 / width                                           # music speed along z, blocks per game tick
         zlen = zlast + 2 - Z0
         def lead_of(g):
+            add = (1 + INJ_RT) if beta else 0                         # BETA: receiver repeater + injector
             try:
-                return G + line(Z0 - 1 - g)[1]
+                return G + add + line(Z0 - 1 - g)[1]
             except AssertionError:
-                return G + 6
+                return G + add + 6
         if cart_gap is None:
             _, g, _, _, _ = CS.best_gap(c, lead_of, Z0, min(zlen, 500), cart_trim, shift=cart_shift)
             cart_gap = g
@@ -341,32 +385,51 @@ def build(plan: Plan, width: int = 100, mode: str = "snake", cart_gap=None, cart
         cart_info = _cart_track(grid, xr, cart, zd, zlast, auto["rails"])
         cart_info.update(gap=int(cart_gap), trigger_repeaters=nrep, rows=rows)
         cart_info.update(auto=True, model_err_min=auto["err_min"], model_err_max=auto["err_max"], trim=cart_trim, shift=cart_shift)
-        start = (xr, ys, zd)
+        start = _injector(grid, xr, ys, zd, -1) if beta else (xr, ys, zd)
         lead_extra = nrep
     # branches with equalizing delays
     info = []
     for j in sorted(lane_at):
         y = LEVEL * j + 1
-        f = feeders[j]
+        f = feeders[j]; fu = used[j]; sh = shift_at[j]
         P = G - (j + 1)                                 # required total delay of the branch
-        r = max(len(boost[j]), -(-P // 4)) if P > 0 else 0
-        pos = list(boost[j])
-        if r > len(pos):                                # add repeaters on free straight cells
-            straight = [i for i, c in enumerate(f) if c[4] and i not in pos and i >= 1]
-            step = max(1, len(straight) // (r - len(pos) + 1))
-            pos += straight[step - 1::step][: r - len(pos)]
-        pos = sorted(set(pos))[:r] if r else []
-        assert len(pos) == r, "could not place the branch repeaters"
-        base, extra = (divmod(P, r) if r else (0, 0))
-        for n, i in enumerate(pos):
+        if beta:
+            # BETA: only dust and 1-tick repeaters (a shifted lane must not get anything else); the unshifted lane gets one
+            # more 1-tick repeater instead of the receiver, so that the shifted one is exactly 1 game tick later
+            r = P + (0 if sh else 1)
+            pos = list(boost[j])
+            cand = [i for i, c in enumerate(fu) if c[4] and i not in pos and i >= 1]
+            need = r - len(pos)
+            assert need <= len(cand), "BETA: not enough room for the branch repeaters"
+            if need > 0:
+                pos += [cand[(n * len(cand)) // need] for n in range(need)]
+            pos = sorted(set(pos))
+            assert len(pos) == r, "could not place the branch repeaters"
+            dly = {i: 1 for i in pos}
+        else:
+            r = max(len(boost[j]), -(-P // 4)) if P > 0 else 0
+            pos = list(boost[j])
+            if r > len(pos):                            # add repeaters on free straight cells
+                straight = [i for i, c in enumerate(f) if c[4] and i not in pos and i >= 1]
+                step = max(1, len(straight) // (r - len(pos) + 1))
+                pos += straight[step - 1::step][: r - len(pos)]
+            pos = sorted(set(pos))[:r] if r else []
+            assert len(pos) == r, "could not place the branch repeaters"
+            base, extra = (divmod(P, r) if r else (0, 0))
+            dly = {i: base + (1 if n < extra else 0) for n, i in enumerate(pos)}
+        for i in pos:
             fx, fz, dx, dz, _ = f[i]
-            d = base + (1 if n < extra else 0)
-            grid[(fx, y, fz)] = Blk("rep", dx=dx, dz=dz, delay=d, lane=j)
+            grid[(fx, y, fz)] = Blk("rep", dx=dx, dz=dz, delay=dly[i], lane=j)
         for i, (fx, fz, dx, dz, _) in enumerate(f):
+            if sh and len(fu) <= i < len(f) - 1:
+                continue                                # cells of the receiver
             if i not in pos:
                 grid[(fx, y, fz)] = Blk("dust", lane=j)
             _support(grid, (fx, y - 1, fz))
-        info.append(dict(lane=lane_at[j] + 1, level=j, y=y, feeder_repeaters=r, extra_delay=P))
+        if sh:
+            _receiver(grid, y, f[len(fu)][0], f[len(fu)][1], j)
+        info.append(dict(lane=lane_at[j] + 1, level=j, y=y, feeder_repeaters=r, extra_delay=P, shifted=bool(sh)))
     xs = [p[0] for p in grid]; ys_ = [p[1] for p in grid]; zs = [p[2] for p in grid]
     bbox = (min(xs), min(ys_), min(zs), max(xs), max(ys_), max(zs))
-    return Layout(grid, G + lead_extra, start, info, bbox, width, mode, NL, cart, cart_info)
+    lead = 2 * (G + 1 + lead_extra) if beta else G + lead_extra       # BETA: in game ticks
+    return Layout(grid, lead, start, info, bbox, width, mode, NL, cart, cart_info, beta)

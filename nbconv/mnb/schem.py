@@ -6,6 +6,9 @@ DATA_VERSION = 4790   # Java 26.1.2; the game 26.2 is newer, Litematica converts
 FACING_OPPOSITE = {(1, 0): "west", (-1, 0): "east", (0, 1): "north", (0, -1): "south"}
 
 
+FACING_AWAY = {(1, 0): "east", (-1, 0): "west", (0, 1): "south", (0, -1): "north"}
+
+
 def _dust_state(g, pos):
     from .verify import dust_links
     x, y, z = pos
@@ -51,6 +54,18 @@ def _state(g, pos, b):
         return BlockState("minecraft:redstone_block")
     if b.kind == "button":
         return BlockState("minecraft:stone_button", face="floor", facing="north", powered="false")
+    if b.kind in ("rcv", "inj"):
+        return BlockState("minecraft:stone")
+    if b.kind == "idust":
+        return BlockState("minecraft:redstone_wire", north="none", east="none", south="none", west="none", power="0")
+    if b.kind == "scaf":
+        return BlockState("minecraft:scaffolding", bottom="false", distance="0", waterlogged="false")
+    if b.kind == "trap":
+        return BlockState("minecraft:spruce_trapdoor", facing="north", half="top", open="false", powered="false", waterlogged="false")
+    if b.kind == "obs":
+        return BlockState("minecraft:observer", facing=FACING_OPPOSITE[(b.dx, b.dz)], powered="false")
+    if b.kind == "torch":
+        return BlockState("minecraft:redstone_wall_torch", facing=FACING_AWAY[(b.dx, b.dz)], lit="true")
     raise ValueError(b.kind)
 
 

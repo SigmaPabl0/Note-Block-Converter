@@ -50,9 +50,11 @@ class Plan:
     stats: Dict
     lane_tiers: List[Tuple[int, int]] = field(default_factory=list)   # per lane: (loudness tier, side 0/1); side is always 0 without pairs
     pairs: bool = False            # True: every tier has two mirrored lanes (minecart between the floors)
+    beta: bool = False             # True: 20 ticks/s scheme, odd lanes are shifted by 1 game tick
+    lane_shift: List[int] = field(default_factory=list)   # per lane: 0 or 1 game tick (beta only)
 
 
-def hits_from(q: List[QNote]) -> List[Hit]:
+def hits_from(q: List[QNote], scale: int = 1) -> List[Hit]:
     best: Dict[Tuple[int, str, int], Hit] = {}
     for x in q:
         if x.drum:
@@ -60,7 +62,7 @@ def hits_from(q: List[QNote]) -> List[Hit]:
         else:
             ins = INSTRUMENTS[x.a.inst]
             block, label, value = ins.block, ins.label, x.a.value
-        h = Hit(x.tick + TICK_OFFSET, block, value, label, x.note.vel)
+        h = Hit(x.tick + TICK_OFFSET * scale, block, value, label, x.note.vel)
         k = (h.tick, h.block, h.value)
         if k not in best or best[k].vel < h.vel:
             best[k] = h
@@ -104,19 +106,30 @@ def _order_around(t: int, n: int):
             yield t - d
 
 
-def plan(q: List[QNote], max_lanes: int = 5, pairs: bool = False) -> Plan:
+def plan(q: List[QNote], max_lanes: int = 5, pairs: bool = False, beta: bool = False) -> Plan:
     """Lane 0 is the nearest to the listener (the loudest), then quieter.
     Every hit goes on the lane of its loudness tier. If there is no room there at that tick
     (a link holds 3 hits), the hit moves to a farther lane, and if that is busy too - to a nearer one.
     pairs=True (minecart between the floors): each tier has TWO lanes, one above the listener and one below
     (mirrored); max_lanes // 2 tiers. A hit goes to the less loaded lane of its tier."""
-    hits = hits_from(q)
+    if beta:
+        # BETA: q is quantized to 20 ticks/s (1 game tick). Every loudness tier has two lanes: parity 0 (starts at game tick 0)
+        # and parity 1 (shifted by 1 game tick). A hit on an odd game tick goes to the shifted lane of its tier.
+        pairs = False
+    hits = hits_from(q, 2 if beta else 1)
     by_tick: Dict[int, List[Hit]] = {}
     for h in hits:
         by_tick.setdefault(h.tick, []).append(h)
-    nt = max(1, max_lanes // 2) if pairs else max(1, max_lanes)      # tiers
-    n = nt * 2 if pairs else nt                                       # lanes
-    tier = vel_tiers(hits, nt)
+    nt = max(1, max_lanes // 2) if (pairs or beta) else max(1, max_lanes)      # tiers
+    n = nt * 2 if (pairs or beta) else nt                                       # lanes
+    if beta:
+        # first the position of the sound (parity: normal or shifted lane), then its loudness: the loudness tiers
+        # are computed separately inside each parity group, so both groups use all their lanes evenly
+        tier = {}
+        for par in (0, 1):
+            tier.update(vel_tiers([h for h in hits if (h.tick & 1) == par], nt))
+    else:
+        tier = vel_tiers(hits, nt)
     lane_cells: List[List[Tuple[int, Optional[Hit], List[Hit]]]] = [[] for _ in range(n)]
     load = [0] * n
     dropped = shifted = 0
@@ -125,7 +138,7 @@ def plan(q: List[QNote], max_lanes: int = 5, pairs: bool = False) -> Plan:
         for h in by_tick[tick]:                       # from loud to quiet: quiet ones get what is left
             done = False
             for tk in _order_around(tier[h], nt):
-                ks = [2 * tk, 2 * tk + 1] if pairs else [tk]
+                ks = [2 * tk + (h.tick & 1)] if beta else ([2 * tk, 2 * tk + 1] if pairs else [tk])
                 if pairs and load[ks[1]] < load[ks[0]]:
                     ks.reverse()                      # the less loaded lane of the pair first
                 for k in ks:
@@ -143,14 +156,17 @@ def plan(q: List[QNote], max_lanes: int = 5, pairs: bool = False) -> Plan:
                 lane_cells[k].append((tick, sl["top"], sl["sides"]))
     lanes: List[List[Cell]] = []
     lane_tiers: List[Tuple[int, int]] = []
+    lane_shift: List[int] = []
     for k, lc in enumerate(lane_cells):
         if not lc:
             continue
-        lane_tiers.append((k // 2, k % 2) if pairs else (k, 0))
+        lane_tiers.append((k // 2, k % 2) if (pairs or beta) else (k, 0))
+        lane_shift.append(k % 2 if beta else 0)
         prev, cells = 0, []
         for tick, top, sides in lc:
-            cells.append(Cell(tick, split_delay(tick - prev), top.block if top else FILLER, top, sides))
-            prev = tick
+            rt = tick // 2 if beta else tick          # cells are in redstone ticks; the parity is the lane's shift
+            cells.append(Cell(rt, split_delay(rt - prev), top.block if top else FILLER, top, sides))
+            prev = rt
         lanes.append(cells)
 
     mats: Counter = Counter()
@@ -173,7 +189,7 @@ def plan(q: List[QNote], max_lanes: int = 5, pairs: bool = False) -> Plan:
                  materials=mats, lane_length=lane_len, last_tick=last,
                  seconds=last / 10.0, width=3 * len(lanes) + 1, shifted=shifted,
                  lane_hits=[sum((1 if c.top else 0) + len(c.sides) for c in cells) for cells in lanes])
-    return Plan(lanes, len(hits), dropped, stats, lane_tiers, pairs)
+    return Plan(lanes, len(hits), dropped, stats, lane_tiers, pairs, beta, lane_shift)
 
 
 # --- Text output --------------------------------------------------------

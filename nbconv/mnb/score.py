@@ -292,7 +292,7 @@ def quantize(notes: List[Note], tps: float = 10.0, stretch: float = 1.0, sustain
         if sustain > 0 and drum is None:
             end = int(round((n.t + n.dur) / stretch * tps))
             tk = tick + sustain
-            while tk <= end - sustain // 2 and tk - tick <= 400:
+            while tk <= end - sustain // 2:
                 k2 = (tk, n.stem, n.pitch)
                 if k2 not in q:
                     q[k2] = QNote(tk, n, a, None)

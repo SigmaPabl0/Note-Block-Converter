@@ -93,7 +93,7 @@ draw();
 def make_map(lay: Layout, path: str, n_lanes: int):
     cells, lane_starts = [], {}
     for (x, y, z), b in lay.grid.items():
-        if b.kind == "floor" or b.kind == "stone":
+        if b.kind in ("floor", "stone", "inj", "idust", "scaf", "trap", "obs", "torch", "rcv"):
             continue
         c = dict(x=x, z=z, y=y, ln=b.lane + 1 if b.lane >= 0 else 0)
         if b.kind == "rep":
@@ -123,7 +123,11 @@ def make_map(lay: Layout, path: str, n_lanes: int):
                 if n:
                     c["t"] = n["t"]; break
     starts = []
-    data = dict(bbox=lay.bbox, cells=cells, colors=COLORS, lanes=n_lanes, cart=lay.cart_level, lead=lay.lead,
+    if lay.beta:                       # BETA: the map shows times in redstone ticks (1/10 s)
+        for c in cells:
+            if "t" in c:
+                c["t"] = c["t"] / 2
+    data = dict(bbox=lay.bbox, cells=cells, colors=COLORS, lanes=n_lanes, cart=lay.cart_level, lead=(lay.lead / 2 if lay.beta else lay.lead),
                 notes=sum(1 for c in cells if c["k"] in ("note", "top")), laneStarts=starts)
     html = HTML.replace("__DATA__", json.dumps(data, ensure_ascii=False, separators=(",", ":")))
     with open(path, "w", encoding="utf-8") as f:
